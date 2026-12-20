@@ -1,0 +1,18 @@
+<resources>
+    <string name="app_name">همراه مکانیک</string>
+    <string name="app_subtitle">عیب‌یاب هوشمند و آفلاین خودرو</string>
+    <string name="nav_home">عیب‌یاب</string>
+    <string name="nav_search">جستجو و کدها</string>
+    <string name="nav_garage">گاراژ و سوابق</string>
+    <string name="search_placeholder">جستجوی صدا، علامت یا کد خطا (مثلاً P0300)...</string>
+    <string name="wizard_step_format">مرحله %1$d از %2$d</string>
+    <string name="btn_back">بازگشت</string>
+    <string name="btn_restart">عیب‌یابی جدید</string>
+    <string name="btn_save_history">ذخیره در سوابق خودرو</string>
+    <string name="saved_confirmation">در سوابق گاراژ ذخیره شد</string>
+    <string name="cd_back">بازگشت به مرحله قبل</string>
+    <string name="cd_theme_toggle">تغییر حالت روشنایی صفحه</string>
+    <string name="cd_hero_banner">تصویر شماتیک عیب‌یابی خودرو</string>
+    <string name="cd_delete_record">حذف سابقه</string>
+    <string name="cd_select_vehicle">انتخاب خودروی فعال</string>
+</resources>

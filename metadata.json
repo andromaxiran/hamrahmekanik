@@ -1,0 +1,6 @@
+{
+  "name": "همراه مکانیک",
+  "description": "عیب‌یاب هوشمند و آفلاین خودروهای رایج ایران بر اساس صدا، لرزش و علائم",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
