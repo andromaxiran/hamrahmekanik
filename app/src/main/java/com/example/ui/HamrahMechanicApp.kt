@@ -9,10 +9,14 @@ import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Build
 import androidx.compose.material.icons.filled.DirectionsCar
-import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.EventRepeat
+import androidx.compose.material.icons.filled.MenuBook
 import androidx.compose.material.icons.outlined.Build
 import androidx.compose.material.icons.outlined.DirectionsCar
-import androidx.compose.material.icons.outlined.Search
+import androidx.compose.material.icons.outlined.EventRepeat
+import androidx.compose.material.icons.outlined.MenuBook
+import androidx.compose.material3.Badge
+import androidx.compose.material3.BadgedBox
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
@@ -29,6 +33,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -45,15 +50,21 @@ import com.example.domain.model.SymptomCategory
 import com.example.ui.components.CauseDetailSheet
 import com.example.ui.components.ObdDetailSheet
 import com.example.ui.components.VehiclePickerSheet
+import com.example.ui.screens.DirectoryScreen
 import com.example.ui.screens.GarageScreen
 import com.example.ui.screens.HomeScreen
+import com.example.ui.screens.MaintenanceScreen
+import com.example.ui.screens.ProScreen
 import com.example.ui.screens.SearchScreen
 import com.example.ui.screens.WizardScreen
 
 object AppRoutes {
     const val HOME = "home"
-    const val SEARCH = "search"
+    const val MAINTENANCE = "maintenance"
+    const val DIRECTORY = "directory"
     const val GARAGE = "garage"
+    const val SEARCH = "search"
+    const val PRO = "pro"
     const val WIZARD = "wizard/{categoryId}"
 
     fun wizardRoute(category: SymptomCategory): String = "wizard/${category.id}"
@@ -76,11 +87,18 @@ private val TopTabs = listOf(
         testTag = "nav_tab_home"
     ),
     NavTab(
-        route = AppRoutes.SEARCH,
-        labelRes = R.string.nav_search,
-        selectedIcon = Icons.Filled.Search,
-        unselectedIcon = Icons.Outlined.Search,
-        testTag = "nav_tab_search"
+        route = AppRoutes.MAINTENANCE,
+        labelRes = R.string.nav_maintenance,
+        selectedIcon = Icons.Filled.EventRepeat,
+        unselectedIcon = Icons.Outlined.EventRepeat,
+        testTag = "nav_tab_maintenance"
+    ),
+    NavTab(
+        route = AppRoutes.DIRECTORY,
+        labelRes = R.string.nav_directory,
+        selectedIcon = Icons.Filled.MenuBook,
+        unselectedIcon = Icons.Outlined.MenuBook,
+        testTag = "nav_tab_directory"
     ),
     NavTab(
         route = AppRoutes.GARAGE,
@@ -99,7 +117,12 @@ fun HamrahMechanicApp(
     val navController = rememberNavController()
     val navBackStackEntry by navController.currentBackStackEntryAsState()
     val currentRoute = navBackStackEntry?.destination?.route
-    val showTopLevelNav = currentRoute in setOf(AppRoutes.HOME, AppRoutes.SEARCH, AppRoutes.GARAGE)
+    val showTopLevelNav = currentRoute in setOf(
+        AppRoutes.HOME,
+        AppRoutes.MAINTENANCE,
+        AppRoutes.DIRECTORY,
+        AppRoutes.GARAGE
+    )
 
     val navigateToTab: (String) -> Unit = { route ->
         navController.navigate(route) {
@@ -129,12 +152,19 @@ fun HamrahMechanicApp(
                                     selected = selected,
                                     onClick = { navigateToTab(tab.route) },
                                     icon = {
-                                        Icon(
-                                            imageVector = if (selected) tab.selectedIcon else tab.unselectedIcon,
-                                            contentDescription = stringResource(tab.labelRes)
+                                        TabIconWithBadge(
+                                            tab = tab,
+                                            selected = selected,
+                                            dueCount = if (tab.route == AppRoutes.MAINTENANCE) uiState.dueReminderCount else 0
                                         )
                                     },
-                                    label = { Text(text = stringResource(tab.labelRes)) },
+                                    label = {
+                                        Text(
+                                            text = stringResource(tab.labelRes),
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                    },
                                     modifier = Modifier.testTag(tab.testTag)
                                 )
                             }
@@ -157,12 +187,19 @@ fun HamrahMechanicApp(
                                     selected = selected,
                                     onClick = { navigateToTab(tab.route) },
                                     icon = {
-                                        Icon(
-                                            imageVector = if (selected) tab.selectedIcon else tab.unselectedIcon,
-                                            contentDescription = stringResource(tab.labelRes)
+                                        TabIconWithBadge(
+                                            tab = tab,
+                                            selected = selected,
+                                            dueCount = if (tab.route == AppRoutes.MAINTENANCE) uiState.dueReminderCount else 0
                                         )
                                     },
-                                    label = { Text(text = stringResource(tab.labelRes)) },
+                                    label = {
+                                        Text(
+                                            text = stringResource(tab.labelRes),
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                    },
                                     modifier = Modifier.testTag(tab.testTag)
                                 )
                             }
@@ -178,13 +215,48 @@ fun HamrahMechanicApp(
                             HomeScreen(
                                 activeVehicle = uiState.activeVehicle,
                                 themeMode = uiState.themeMode,
+                                dueReminderCount = uiState.dueReminderCount,
                                 onToggleTheme = { viewModel.cycleThemeMode() },
                                 onOpenVehiclePicker = { viewModel.setShowVehiclePicker(true) },
                                 onSelectCategory = { category ->
                                     viewModel.startWizard(category)
                                     navController.navigate(AppRoutes.wizardRoute(category))
                                 },
-                                onOpenSearch = { navigateToTab(AppRoutes.SEARCH) }
+                                onOpenSearch = { navController.navigate(AppRoutes.SEARCH) },
+                                onOpenMaintenance = { navigateToTab(AppRoutes.MAINTENANCE) }
+                            )
+                        }
+
+                        composable(AppRoutes.MAINTENANCE) {
+                            MaintenanceScreen(
+                                currentOdometerKm = uiState.currentOdometerKm,
+                                reminders = uiState.reminders,
+                                expenses = uiState.expenses,
+                                expenseSummary = uiState.expenseSummary,
+                                onUpdateOdometer = { viewModel.updateCurrentOdometer(it) },
+                                onAddReminder = { type, title, km, days, lastKm, note ->
+                                    viewModel.addReminder(type, title, km, days, lastKm, note)
+                                },
+                                onMarkReminderDone = { viewModel.markReminderDone(it) },
+                                onDeleteReminder = { viewModel.deleteReminder(it) },
+                                onAddExpense = { cat, title, amt, km, note ->
+                                    viewModel.addExpense(cat, title, amt, km, note)
+                                },
+                                onDeleteExpense = { viewModel.deleteExpense(it) },
+                                buildExpenseShareText = { viewModel.buildMonthlyExpenseReportText() }
+                            )
+                        }
+
+                        composable(AppRoutes.DIRECTORY) {
+                            DirectoryScreen(
+                                specQuery = uiState.specSearchQuery,
+                                specs = uiState.filteredSpecs,
+                                repairShops = uiState.repairShops,
+                                onSpecQueryChange = { viewModel.updateSpecSearchQuery(it) },
+                                onAddRepairShop = { name, spec, phone, addr, note ->
+                                    viewModel.addRepairShop(name, spec, phone, addr, note)
+                                },
+                                onDeleteRepairShop = { viewModel.deleteRepairShop(it) }
                             )
                         }
 
@@ -218,13 +290,15 @@ fun HamrahMechanicApp(
                                     viewModel.selectSearchFilter(cat, obdOnly)
                                 },
                                 onCauseClick = { viewModel.openCauseDetail(it) },
-                                onObdClick = { viewModel.openObdDetail(it) }
+                                onObdClick = { viewModel.openObdDetail(it) },
+                                onBack = { navController.popBackStack() }
                             )
                         }
 
                         composable(AppRoutes.GARAGE) {
                             GarageScreen(
                                 activeVehicle = uiState.activeVehicle,
+                                isProUnlocked = uiState.isProUnlocked,
                                 savedVehicles = uiState.savedVehicles,
                                 history = uiState.history,
                                 showAddVehicleDialog = uiState.showAddVehicleDialog,
@@ -236,7 +310,17 @@ fun HamrahMechanicApp(
                                 onDeleteVehicle = { viewModel.deleteGarageVehicle(it) },
                                 onHistoryClick = { causeId -> viewModel.openCauseById(causeId) },
                                 onDeleteHistory = { viewModel.deleteHistoryRecord(it) },
-                                onClearHistory = { viewModel.clearHistory() }
+                                onClearHistory = { viewModel.clearHistory() },
+                                onOpenPro = { navController.navigate(AppRoutes.PRO) }
+                            )
+                        }
+
+                        composable(AppRoutes.PRO) {
+                            ProScreen(
+                                isProUnlocked = uiState.isProUnlocked,
+                                onToggleProPreview = { viewModel.setProUnlocked(it) },
+                                buildFullReportText = { viewModel.buildFullVehicleReportText() },
+                                onBack = { navController.popBackStack() }
                             )
                         }
                     }
@@ -266,5 +350,23 @@ fun HamrahMechanicApp(
                 )
             }
         }
+    }
+}
+
+@Composable
+private fun TabIconWithBadge(
+    tab: NavTab,
+    selected: Boolean,
+    dueCount: Int
+) {
+    val icon = if (selected) tab.selectedIcon else tab.unselectedIcon
+    if (dueCount > 0) {
+        BadgedBox(
+            badge = { Badge { Text(dueCount.toString()) } }
+        ) {
+            Icon(imageVector = icon, contentDescription = stringResource(tab.labelRes))
+        }
+    } else {
+        Icon(imageVector = icon, contentDescription = stringResource(tab.labelRes))
     }
 }

@@ -2,8 +2,10 @@
     <string name="app_name">نبض خودرو</string>
     <string name="app_subtitle">عیب‌یاب هوشمند و آفلاین خودرو</string>
     <string name="nav_home">عیب‌یاب</string>
+    <string name="nav_maintenance">نگهداری</string>
+    <string name="nav_directory">بانک و خدمات</string>
     <string name="nav_search">جستجو و کدها</string>
-    <string name="nav_garage">گاراژ و سوابق</string>
+    <string name="nav_garage">گاراژ</string>
     <string name="search_placeholder">جستجوی صدا، علامت یا کد خطا (مثلاً P0300)...</string>
     <string name="wizard_step_format">مرحله %1$d از %2$d</string>
     <string name="btn_back">بازگشت</string>

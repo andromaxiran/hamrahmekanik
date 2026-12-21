@@ -6,8 +6,14 @@ import androidx.room.Room
 import androidx.room.RoomDatabase
 
 @Database(
-    entities = [SavedVehicleEntity::class, DiagnosticHistoryEntity::class],
-    version = 1,
+    entities = [
+        SavedVehicleEntity::class,
+        DiagnosticHistoryEntity::class,
+        MaintenanceReminderEntity::class,
+        CarExpenseEntity::class,
+        RepairShopEntity::class
+    ],
+    version = 2,
     exportSchema = false
 )
 abstract class AppDatabase : RoomDatabase() {
@@ -23,7 +29,10 @@ abstract class AppDatabase : RoomDatabase() {
                     context.applicationContext,
                     AppDatabase::class.java,
                     "hamrah_mechanic_db"
-                ).build().also { INSTANCE = it }
+                )
+                    .fallbackToDestructiveMigration(dropAllTables = true)
+                    .build()
+                    .also { INSTANCE = it }
             }
         }
     }

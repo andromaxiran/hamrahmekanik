@@ -7,8 +7,13 @@ import com.example.data.knowledge.DecisionTreeCatalog
 import com.example.data.knowledge.DiagnosticCausesCatalog
 import com.example.data.knowledge.ObdCatalog
 import com.example.data.knowledge.VehicleCatalog
+import com.example.data.knowledge.VehicleSpecsCatalog
+import com.example.data.knowledge.VehicleTechSpec
 import com.example.data.local.AppDatabase
+import com.example.data.local.CarExpenseEntity
 import com.example.data.local.DiagnosticHistoryEntity
+import com.example.data.local.MaintenanceReminderEntity
+import com.example.data.local.RepairShopEntity
 import com.example.data.local.SavedVehicleEntity
 import com.example.data.repository.GarageRepository
 import com.example.domain.engine.DiagnosticEngine
@@ -16,10 +21,14 @@ import com.example.domain.model.DiagnosisCause
 import com.example.domain.model.DiagnosticResultSummary
 import com.example.domain.model.ObdCodeInfo
 import com.example.domain.model.QuestionOption
+import com.example.domain.model.SafetyUrgency
 import com.example.domain.model.SymptomCategory
 import com.example.domain.model.ThemeMode
 import com.example.domain.model.VehicleProfile
 import com.example.domain.model.WizardStepRecord
+import com.example.domain.util.JalaliDate
+import com.example.domain.util.formatKm
+import com.example.domain.util.formatToman
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -27,6 +36,56 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import java.util.concurrent.TimeUnit
+
+enum class ReminderType(
+    val id: String,
+    val titleFa: String,
+    val defaultIntervalKm: Int,
+    val defaultIntervalDays: Int
+) {
+    OIL("OIL", "تعویض روغن موتور", 5000, 180),
+    FILTER("FILTER", "تعویض فیلتر روغن و هوا", 5000, 180),
+    INSURANCE("INSURANCE", "تمدید بیمه شخص ثالث", 0, 365),
+    INSPECTION("INSPECTION", "معاینه فنی خودرو", 0, 365),
+    TIMING_BELT("TIMING_BELT", "تعویض تسمه تایم", 55000, 1095),
+    CUSTOM("CUSTOM", "سرویس سفارشی", 10000, 180);
+
+    companion object {
+        fun fromId(id: String): ReminderType = entries.firstOrNull { it.id == id } ?: CUSTOM
+    }
+}
+
+enum class ExpenseCategory(val id: String, val titleFa: String) {
+    FUEL("FUEL", "سوخت و بنزین"),
+    SERVICE("SERVICE", "سرویس دوره‌ای (روغن و فیلتر)"),
+    REPAIR("REPAIR", "تعمیرات و لوازم یدکی"),
+    INSURANCE("INSURANCE", "بیمه و معاینه فنی"),
+    OTHER("OTHER", "کارواش، عوارض و سایر");
+
+    companion object {
+        fun fromId(id: String): ExpenseCategory = entries.firstOrNull { it.id == id } ?: OTHER
+    }
+}
+
+data class ReminderDisplayItem(
+    val entity: MaintenanceReminderEntity,
+    val type: ReminderType,
+    val remainingKm: Int?,
+    val remainingDays: Int?,
+    val urgency: SafetyUrgency,
+    val statusTextFa: String
+)
+
+data class MonthlyExpenseSummary(
+    val currentMonthKey: String,
+    val currentMonthLabelFa: String,
+    val currentMonthTotalToman: Long,
+    val previousMonthTotalToman: Long,
+    val monthlyAverageToman: Long,
+    val categoryTotals: List<Pair<ExpenseCategory, Long>>,
+    val recentMonths: List<Pair<String, Long>>
+)
 
 data class WizardUiState(
     val category: SymptomCategory = SymptomCategory.STARTING,
@@ -38,8 +97,25 @@ data class WizardUiState(
 data class DiagnosticUiState(
     val themeMode: ThemeMode = ThemeMode.SYSTEM,
     val activeVehicle: VehicleProfile = VehicleCatalog.profiles.first(),
+    val currentOdometerKm: Int = 65000,
+    val isProUnlocked: Boolean = false,
     val savedVehicles: List<SavedVehicleEntity> = emptyList(),
     val history: List<DiagnosticHistoryEntity> = emptyList(),
+    val reminders: List<ReminderDisplayItem> = emptyList(),
+    val dueReminderCount: Int = 0,
+    val expenses: List<CarExpenseEntity> = emptyList(),
+    val expenseSummary: MonthlyExpenseSummary = MonthlyExpenseSummary(
+        currentMonthKey = "",
+        currentMonthLabelFa = "",
+        currentMonthTotalToman = 0L,
+        previousMonthTotalToman = 0L,
+        monthlyAverageToman = 0L,
+        categoryTotals = emptyList(),
+        recentMonths = emptyList()
+    ),
+    val repairShops: List<RepairShopEntity> = emptyList(),
+    val specSearchQuery: String = "",
+    val filteredSpecs: List<VehicleTechSpec> = VehicleSpecsCatalog.specs,
     val wizard: WizardUiState = WizardUiState(),
     val searchQuery: String = "",
     val searchCategoryFilter: SymptomCategory? = null,
@@ -61,6 +137,7 @@ class DiagnosticViewModel(application: Application) : AndroidViewModel(applicati
 
     private val localWizardState = MutableStateFlow(WizardUiState())
     private val localSearchState = MutableStateFlow(Triple("", null as SymptomCategory?, false))
+    private val localSpecQueryState = MutableStateFlow("")
     private val localOverlayState = MutableStateFlow(OverlayState())
 
     private data class OverlayState(
@@ -70,24 +147,84 @@ class DiagnosticViewModel(application: Application) : AndroidViewModel(applicati
         val showAddVehicle: Boolean = false
     )
 
-    val uiState: StateFlow<DiagnosticUiState> = combine(
+    private data class PrefsBundle(
+        val themeMode: ThemeMode,
+        val activeProfileId: String,
+        val currentOdometerKm: Int,
+        val isProUnlocked: Boolean
+    )
+
+    private data class RoomBundle(
+        val vehicles: List<SavedVehicleEntity>,
+        val history: List<DiagnosticHistoryEntity>,
+        val reminders: List<MaintenanceReminderEntity>,
+        val expenses: List<CarExpenseEntity>,
+        val shops: List<RepairShopEntity>
+    )
+
+    private val prefsFlow = combine(
         repository.themeMode,
         repository.activeProfileId,
+        repository.currentOdometerKm,
+        repository.isProUnlocked
+    ) { theme, profileId, odometer, pro ->
+        PrefsBundle(theme, profileId, odometer, pro)
+    }
+
+    private val roomFlow = combine(
         repository.savedVehicles,
         repository.diagnosticHistory,
-        combine(localWizardState, localSearchState, localOverlayState) { wizard, search, overlay ->
-            Triple(wizard, search, overlay)
-        }
-    ) { themeMode, activeProfileId, savedVehicles, history, (wizard, search, overlay) ->
-        val activeVehicle = VehicleCatalog.findById(activeProfileId)
+        repository.reminders,
+        repository.expenses,
+        repository.repairShops
+    ) { vehicles, history, reminders, expenses, shops ->
+        RoomBundle(vehicles, history, reminders, expenses, shops)
+    }
+
+    val uiState: StateFlow<DiagnosticUiState> = combine(
+        prefsFlow,
+        roomFlow,
+        localWizardState,
+        localSearchState,
+        combine(localSpecQueryState, localOverlayState) { specQ, overlay -> specQ to overlay }
+    ) { prefs, room, wizard, search, (specQuery, overlay) ->
+        val activeVehicle = VehicleCatalog.findById(prefs.activeProfileId)
         val (query, catFilter, obdOnly) = search
         val results = DiagnosticEngine.search(query, if (obdOnly) null else catFilter)
 
+        val now = System.currentTimeMillis()
+        val reminderDisplay = room.reminders.map { entity ->
+            computeReminderDisplay(entity, prefs.currentOdometerKm, now)
+        }.sortedByDescending { it.urgency.ordinal }
+
+        val dueCount = reminderDisplay.count { it.urgency != SafetyUrgency.SAFE }
+        val expenseSummary = computeExpenseSummary(room.expenses, now)
+
+        val normalizedSpecQ = DiagnosticEngine.normalizeText(specQuery)
+        val filteredSpecs = if (normalizedSpecQ.isBlank()) {
+            VehicleSpecsCatalog.specs
+        } else {
+            VehicleSpecsCatalog.specs.filter { spec ->
+                DiagnosticEngine.normalizeText(spec.nameFa).contains(normalizedSpecQ) ||
+                    DiagnosticEngine.normalizeText(spec.engineCodeFa).contains(normalizedSpecQ) ||
+                    DiagnosticEngine.normalizeText(spec.brandFa).contains(normalizedSpecQ)
+            }
+        }
+
         DiagnosticUiState(
-            themeMode = themeMode,
+            themeMode = prefs.themeMode,
             activeVehicle = activeVehicle,
-            savedVehicles = savedVehicles,
-            history = history,
+            currentOdometerKm = prefs.currentOdometerKm,
+            isProUnlocked = prefs.isProUnlocked,
+            savedVehicles = room.vehicles,
+            history = room.history,
+            reminders = reminderDisplay,
+            dueReminderCount = dueCount,
+            expenses = room.expenses,
+            expenseSummary = expenseSummary,
+            repairShops = room.shops,
+            specSearchQuery = specQuery,
+            filteredSpecs = filteredSpecs,
             wizard = wizard,
             searchQuery = query,
             searchCategoryFilter = catFilter,
@@ -105,6 +242,117 @@ class DiagnosticViewModel(application: Application) : AndroidViewModel(applicati
         initialValue = DiagnosticUiState()
     )
 
+    private fun computeReminderDisplay(
+        entity: MaintenanceReminderEntity,
+        currentKm: Int,
+        nowMillis: Long
+    ): ReminderDisplayItem {
+        val type = ReminderType.fromId(entity.type)
+        val remKm = if (entity.intervalKm > 0) {
+            (entity.lastDoneKm + entity.intervalKm) - currentKm
+        } else {
+            null
+        }
+        val remDays = if (entity.dueAt > 0L) {
+            val diffMillis = entity.dueAt - nowMillis
+            TimeUnit.MILLISECONDS.toDays(diffMillis).toInt()
+        } else {
+            null
+        }
+
+        val kmUrgency = when {
+            remKm == null -> SafetyUrgency.SAFE
+            remKm <= 0 -> SafetyUrgency.CRITICAL
+            remKm <= 600 -> SafetyUrgency.CAUTION
+            else -> SafetyUrgency.SAFE
+        }
+        val dayUrgency = when {
+            remDays == null -> SafetyUrgency.SAFE
+            remDays <= 0 -> SafetyUrgency.CRITICAL
+            remDays <= 14 -> SafetyUrgency.CAUTION
+            else -> SafetyUrgency.SAFE
+        }
+        val urgency = maxOf(kmUrgency, dayUrgency)
+
+        val parts = mutableListOf<String>()
+        if (remKm != null) {
+            if (remKm <= 0) {
+                parts.add("${formatKm(-remKm)} از موعد گذشته")
+            } else {
+                parts.add("${formatKm(remKm)} مانده")
+            }
+        }
+        if (remDays != null) {
+            if (remDays <= 0) {
+                parts.add("${-remDays} روز گذشته")
+            } else {
+                parts.add("$remDays روز مانده")
+            }
+        }
+        val statusText = parts.joinToString(" • ").ifEmpty { "تنظیم‌شده" }
+
+        return ReminderDisplayItem(
+            entity = entity,
+            type = type,
+            remainingKm = remKm,
+            remainingDays = remDays,
+            urgency = urgency,
+            statusTextFa = statusText
+        )
+    }
+
+    private fun computeExpenseSummary(
+        expenses: List<CarExpenseEntity>,
+        nowMillis: Long
+    ): MonthlyExpenseSummary {
+        val today = JalaliDate.fromMillis(nowMillis)
+        val currentKey = today.yearMonthKey
+        val prevYear = if (today.month == 1) today.year - 1 else today.year
+        val prevMonth = if (today.month == 1) 12 else today.month - 1
+        val prevKey = JalaliDate(prevYear, prevMonth, 1).yearMonthKey
+
+        val currentExpenses = expenses.filter { it.yearMonthKey == currentKey }
+        val currentTotal = currentExpenses.sumOf { it.amountToman }
+        val prevTotal = expenses.filter { it.yearMonthKey == prevKey }.sumOf { it.amountToman }
+
+        val byMonth = expenses.groupBy { it.yearMonthKey }
+        val monthlyAverage = if (byMonth.isNotEmpty()) {
+            expenses.sumOf { it.amountToman } / byMonth.size
+        } else {
+            0L
+        }
+
+        val categoryTotals = ExpenseCategory.entries.mapNotNull { cat ->
+            val sum = currentExpenses.filter { it.category == cat.id }.sumOf { it.amountToman }
+            if (sum > 0L) cat to sum else null
+        }.sortedByDescending { it.second }
+
+        val recentMonths = byMonth.entries
+            .sortedByDescending { it.key }
+            .take(4)
+            .map { (key, list) ->
+                val parts = key.split("-")
+                val label = if (parts.size == 2) {
+                    val m = parts[1].toIntOrNull() ?: 1
+                    JalaliDate.MONTH_NAMES.getOrElse(m - 1) { key }
+                } else {
+                    key
+                }
+                label to list.sumOf { it.amountToman }
+            }
+            .reversed()
+
+        return MonthlyExpenseSummary(
+            currentMonthKey = currentKey,
+            currentMonthLabelFa = today.formatMonthYearFa(),
+            currentMonthTotalToman = currentTotal,
+            previousMonthTotalToman = prevTotal,
+            monthlyAverageToman = monthlyAverage,
+            categoryTotals = categoryTotals,
+            recentMonths = recentMonths
+        )
+    }
+
     fun cycleThemeMode() {
         val next = when (uiState.value.themeMode) {
             ThemeMode.SYSTEM -> ThemeMode.DARK
@@ -118,7 +366,6 @@ class DiagnosticViewModel(application: Application) : AndroidViewModel(applicati
         viewModelScope.launch {
             repository.setActiveProfileId(profileId)
             localOverlayState.update { it.copy(showVehiclePicker = false) }
-            // Re-evaluate wizard result if user is currently on results screen
             val currentWizard = localWizardState.value
             if (currentWizard.result != null) {
                 val updatedResult = DiagnosticEngine.evaluate(
@@ -129,6 +376,14 @@ class DiagnosticViewModel(application: Application) : AndroidViewModel(applicati
                 localWizardState.update { it.copy(result = updatedResult, isSavedToHistory = false) }
             }
         }
+    }
+
+    fun updateCurrentOdometer(km: Int) {
+        viewModelScope.launch { repository.setCurrentOdometerKm(km) }
+    }
+
+    fun setProUnlocked(unlocked: Boolean) {
+        viewModelScope.launch { repository.setProUnlocked(unlocked) }
     }
 
     fun setShowVehiclePicker(show: Boolean) {
@@ -177,13 +432,9 @@ class DiagnosticViewModel(application: Application) : AndroidViewModel(applicati
         }
     }
 
-    /**
-     * Returns true if an internal wizard step was popped; false if already on step 1.
-     */
     fun goBackWizardStep(): Boolean {
         val current = localWizardState.value
         if (current.result != null) {
-            // Return from result to the last answered question
             val lastCleared = current.steps.dropLast(1) + current.steps.last().copy(selectedOption = null)
             localWizardState.value = current.copy(steps = lastCleared, result = null, isSavedToHistory = false)
             return true
@@ -226,6 +477,10 @@ class DiagnosticViewModel(application: Application) : AndroidViewModel(applicati
         localSearchState.update { it.copy(second = category, third = obdOnly) }
     }
 
+    fun updateSpecSearchQuery(query: String) {
+        localSpecQueryState.value = query
+    }
+
     fun openCauseDetail(cause: DiagnosisCause) {
         localOverlayState.update { it.copy(selectedCause = cause) }
     }
@@ -259,7 +514,7 @@ class DiagnosticViewModel(application: Application) : AndroidViewModel(applicati
             repository.addVehicle(
                 profileId = profileId,
                 nicknameFa = finalNickname,
-                year = year.trim().ifEmpty { "۱۴۰۰" },
+                year = year.trim().ifEmpty { "1401" },
                 mileageKm = mileageKm
             )
             localOverlayState.update { it.copy(showAddVehicle = false) }
@@ -276,5 +531,160 @@ class DiagnosticViewModel(application: Application) : AndroidViewModel(applicati
 
     fun clearHistory() {
         viewModelScope.launch { repository.clearHistory() }
+    }
+
+    // Reminders
+    fun addReminder(
+        type: ReminderType,
+        titleFa: String,
+        intervalKm: Int,
+        intervalDays: Int,
+        lastDoneKm: Int,
+        notesFa: String
+    ) {
+        val now = System.currentTimeMillis()
+        val dueAt = if (intervalDays > 0) now + TimeUnit.DAYS.toMillis(intervalDays.toLong()) else 0L
+        viewModelScope.launch {
+            repository.insertReminder(
+                MaintenanceReminderEntity(
+                    vehicleNameFa = uiState.value.activeVehicle.nameFa,
+                    type = type.id,
+                    titleFa = titleFa.trim().ifEmpty { type.titleFa },
+                    intervalKm = intervalKm,
+                    intervalDays = intervalDays,
+                    lastDoneKm = lastDoneKm,
+                    lastDoneAt = now,
+                    dueAt = dueAt,
+                    notesFa = notesFa.trim()
+                )
+            )
+        }
+    }
+
+    fun markReminderDone(entity: MaintenanceReminderEntity) {
+        val now = System.currentTimeMillis()
+        val currentKm = uiState.value.currentOdometerKm
+        val nextDue = if (entity.intervalDays > 0) {
+            now + TimeUnit.DAYS.toMillis(entity.intervalDays.toLong())
+        } else {
+            0L
+        }
+        viewModelScope.launch {
+            repository.updateReminder(
+                entity.copy(
+                    lastDoneKm = currentKm,
+                    lastDoneAt = now,
+                    dueAt = nextDue
+                )
+            )
+        }
+    }
+
+    fun deleteReminder(id: Int) {
+        viewModelScope.launch { repository.deleteReminder(id) }
+    }
+
+    // Expenses
+    fun addExpense(
+        category: ExpenseCategory,
+        titleFa: String,
+        amountToman: Long,
+        odometerKm: Int,
+        noteFa: String
+    ) {
+        if (amountToman <= 0L) return
+        val now = System.currentTimeMillis()
+        val jalali = JalaliDate.fromMillis(now)
+        viewModelScope.launch {
+            repository.insertExpense(
+                CarExpenseEntity(
+                    vehicleNameFa = uiState.value.activeVehicle.nameFa,
+                    category = category.id,
+                    titleFa = titleFa.trim().ifEmpty { category.titleFa },
+                    amountToman = amountToman,
+                    yearMonthKey = jalali.yearMonthKey,
+                    dateMillis = now,
+                    odometerKm = odometerKm,
+                    noteFa = noteFa.trim()
+                )
+            )
+        }
+    }
+
+    fun deleteExpense(id: Int) {
+        viewModelScope.launch { repository.deleteExpense(id) }
+    }
+
+    // Repair Shops
+    fun addRepairShop(
+        nameFa: String,
+        specialtyId: String,
+        phone: String,
+        addressFa: String,
+        noteFa: String
+    ) {
+        if (nameFa.isBlank()) return
+        viewModelScope.launch {
+            repository.insertRepairShop(
+                RepairShopEntity(
+                    nameFa = nameFa.trim(),
+                    specialty = specialtyId,
+                    phone = phone.trim(),
+                    addressFa = addressFa.trim(),
+                    noteFa = noteFa.trim()
+                )
+            )
+        }
+    }
+
+    fun deleteRepairShop(id: Int) {
+        viewModelScope.launch { repository.deleteRepairShop(id) }
+    }
+
+    fun buildMonthlyExpenseReportText(): String {
+        val state = uiState.value
+        val sum = state.expenseSummary
+        return buildString {
+            appendLine("گزارش هزینه‌های خودرو - نبض خودرو")
+            appendLine("خودرو: ${state.activeVehicle.nameFa}")
+            appendLine("ماه: ${sum.currentMonthLabelFa}")
+            appendLine("جمع کل این ماه: ${formatToman(sum.currentMonthTotalToman)}")
+            appendLine("میانگین ماهانه: ${formatToman(sum.monthlyAverageToman)}")
+            if (sum.categoryTotals.isNotEmpty()) {
+                appendLine("--- تفکیک هزینه‌ها ---")
+                sum.categoryTotals.forEach { (cat, total) ->
+                    appendLine("• ${cat.titleFa}: ${formatToman(total)}")
+                }
+            }
+        }
+    }
+
+    fun buildFullVehicleReportText(): String {
+        val state = uiState.value
+        return buildString {
+            appendLine("پرونده جامع نگهداری خودرو - نبض خودرو")
+            appendLine("خودروی فعال: ${state.activeVehicle.nameFa}")
+            appendLine("کارکرد فعلی: ${formatKm(state.currentOdometerKm)}")
+            appendLine()
+            appendLine("یادآورهای فعال (${state.reminders.size}):")
+            if (state.reminders.isEmpty()) {
+                appendLine("• موردی ثبت نشده")
+            } else {
+                state.reminders.forEach { rem ->
+                    appendLine("• ${rem.entity.titleFa}: ${rem.statusTextFa}")
+                }
+            }
+            appendLine()
+            appendLine("جمع هزینه ماه ${state.expenseSummary.currentMonthLabelFa}: ${formatToman(state.expenseSummary.currentMonthTotalToman)}")
+            appendLine()
+            appendLine("سوابق عیب‌یابی اخیر (${state.history.take(5).size}):")
+            if (state.history.isEmpty()) {
+                appendLine("• سابقه‌ای ثبت نشده")
+            } else {
+                state.history.take(5).forEach { hist ->
+                    appendLine("• ${hist.topCauseTitleFa} (${hist.confidencePercent}٪)")
+                }
+            }
+        }
     }
 }

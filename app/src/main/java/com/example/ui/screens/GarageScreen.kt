@@ -23,6 +23,7 @@ import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.DeleteOutline
 import androidx.compose.material.icons.filled.DirectionsCar
 import androidx.compose.material.icons.filled.History
+import androidx.compose.material.icons.filled.WorkspacePremium
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.DropdownMenuItem
@@ -64,6 +65,7 @@ import java.util.Locale
 @Composable
 fun GarageScreen(
     activeVehicle: VehicleProfile,
+    isProUnlocked: Boolean,
     savedVehicles: List<SavedVehicleEntity>,
     history: List<DiagnosticHistoryEntity>,
     showAddVehicleDialog: Boolean,
@@ -74,6 +76,7 @@ fun GarageScreen(
     onHistoryClick: (String) -> Unit,
     onDeleteHistory: (Int) -> Unit,
     onClearHistory: () -> Unit,
+    onOpenPro: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     LazyColumn(
@@ -89,6 +92,43 @@ fun GarageScreen(
                     .fillMaxWidth(),
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
+                Surface(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("garage_pro_banner")
+                        .clip(MaterialTheme.shapes.medium)
+                        .clickable(onClick = onOpenPro),
+                    color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.65f),
+                    shape = MaterialTheme.shapes.medium,
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.secondary)
+                ) {
+                    Row(
+                        modifier = Modifier.padding(14.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Filled.WorkspacePremium,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.secondary,
+                            modifier = Modifier.size(28.dp)
+                        )
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = if (isProUnlocked) "نبض خودرو پرو فعال است" else "نسخه حرفه‌ای نبض خودرو (Pro)",
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.Bold,
+                                color = MaterialTheme.colorScheme.onSecondaryContainer
+                            )
+                            Text(
+                                text = "خروجی گزارش جامع خودرو، تحلیل پیشرفته و محیط بدون تبلیغ",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSecondaryContainer.copy(alpha = 0.9f)
+                            )
+                        }
+                    }
+                }
+
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,

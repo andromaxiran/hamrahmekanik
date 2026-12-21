@@ -25,6 +25,7 @@ import androidx.compose.material.icons.filled.DirectionsCar
 import androidx.compose.material.icons.filled.ElectricBolt
 import androidx.compose.material.icons.filled.GraphicEq
 import androidx.compose.material.icons.filled.Info
+import androidx.compose.material.icons.filled.NotificationsActive
 import androidx.compose.material.icons.filled.PowerSettingsNew
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Speed
@@ -61,10 +62,12 @@ import com.example.ui.components.ThemeToggleChip
 fun HomeScreen(
     activeVehicle: VehicleProfile,
     themeMode: ThemeMode,
+    dueReminderCount: Int,
     onToggleTheme: () -> Unit,
     onOpenVehiclePicker: () -> Unit,
     onSelectCategory: (SymptomCategory) -> Unit,
     onOpenSearch: () -> Unit,
+    onOpenMaintenance: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     BoxWithConstraints(modifier = modifier.fillMaxSize()) {
@@ -122,6 +125,42 @@ fun HomeScreen(
                         activeVehicle = activeVehicle,
                         onOpenVehiclePicker = onOpenVehiclePicker
                     )
+
+                    if (dueReminderCount > 0) {
+                        Surface(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("home_due_reminder_banner")
+                                .clip(MaterialTheme.shapes.medium)
+                                .clickable(onClick = onOpenMaintenance),
+                            color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.7f),
+                            shape = MaterialTheme.shapes.medium,
+                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.secondary)
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Filled.NotificationsActive,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.secondary
+                                )
+                                Text(
+                                    text = "$dueReminderCount یادآور سرویس یا مدارک نزدیک موعد است — مشاهده",
+                                    style = MaterialTheme.typography.labelLarge,
+                                    color = MaterialTheme.colorScheme.onSecondaryContainer,
+                                    modifier = Modifier.weight(1f)
+                                )
+                                Icon(
+                                    imageVector = Icons.AutoMirrored.Filled.KeyboardArrowLeft,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.onSecondaryContainer
+                                )
+                            }
+                        }
+                    }
 
                     // Quick Offline Search Bar Shortcut
                     Surface(

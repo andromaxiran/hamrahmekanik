@@ -76,4 +76,20 @@ class DiagnosticEngineTest {
         val arabicVariantResult = DiagnosticEngine.search("كوئل")
         assertTrue(arabicVariantResult.causes.isNotEmpty())
     }
+
+    @Test
+    fun `jalali date conversion and vehicle specs catalog are valid`() {
+        // 2026-03-21 is 1405-01-01 (Nowruz 1405)
+        val nowruz = com.example.domain.util.JalaliDate.gregorianToJalali(2026, 3, 21)
+        assertEquals(1405, nowruz.year)
+        assertEquals(1, nowruz.month)
+        assertEquals(1, nowruz.day)
+        assertEquals("فروردین", nowruz.monthNameFa)
+
+        assertTrue(com.example.data.knowledge.VehicleSpecsCatalog.specs.size >= 8)
+        com.example.data.knowledge.VehicleSpecsCatalog.specs.forEach { spec ->
+            assertTrue(spec.engineOilSpecFa.isNotBlank())
+            assertTrue(spec.tireSpecAndPressureFa.isNotBlank())
+        }
+    }
 }
